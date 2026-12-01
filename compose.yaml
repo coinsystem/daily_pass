@@ -1,0 +1,70 @@
+name: daily-pass
+x-app: &app
+  image: ${DAILY_PASS_IMAGE:-daily-pass-php:local}
+  pull_policy: never
+x-service: &service
+  <<: *app
+  environment: {APP_ROLE: service}
+  volumes: [svc_config:/run/config:ro]
+x-mock: &mock
+  <<: *app
+  environment: {APP_ROLE: mock}
+  volumes: [mock_config:/run/config:ro]
+services:
+  bootstrap:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    user: root
+    entrypoint: [sh, /init.sh]
+    volumes: [admin_config:/admin, svc_config:/service, mock_config:/mock, ./docker/secrets.sh:/init.sh:ro]
+  db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_DB: daily
+      POSTGRES_PASSWORD_FILE: /admin/password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - admin_config:/admin:ro
+      - svc_config:/service:ro
+      - mock_config:/mock:ro
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, postgres, -d, daily]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  migrate-service:
+    <<: *service
+    build: {context: ., dockerfile: docker/Dockerfile}
+    command: [php, vendor/bin/doctrine-migrations, migrate, --no-interaction]
+    depends_on:
+      db: {condition: service_healthy}
+  migrate-mock:
+    <<: *mock
+    command: [php, vendor/bin/doctrine-migrations, migrate, --no-interaction]
+    depends_on:
+      db: {condition: service_healthy}
+  service:
+    <<: *service
+    depends_on:
+      migrate-service: {condition: service_completed_successfully}
+  platform-mock:
+    <<: *mock
+    depends_on:
+      migrate-mock: {condition: service_completed_successfully}
+  nginx:
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    volumes: [./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro]
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
+    depends_on: [service, platform-mock]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/health/ready && wget -qO /dev/null http://127.0.0.1:8081/health/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  admin_config:
+  svc_config:
+  mock_config:
+  pgdata:

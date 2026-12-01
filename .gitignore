@@ -1,0 +1,10 @@
+vendor/
+var/
+.phpunit.cache/
+.phpunit.result.cache
+coverage/
+.env
+.env.local
+.idea/
+.vscode/
+*.log

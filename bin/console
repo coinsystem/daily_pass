@@ -1,0 +1,28 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+use Daily\Service\Application;
+use Daily\Shared\Runtime;
+use Symfony\Component\Console\Application as Console;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+
+require dirname(__DIR__).'/vendor/autoload.php';
+$console = new Console('Daily Pass');
+$console->register('app:billing:run')->setDescription('Process daily payments, pending stops and SMS')->setCode(
+    static function (InputInterface $input, OutputInterface $output): int {
+        $app = new Application(Runtime::database());
+        $billing = $app->billing();
+        $app->subscriptions->retryStops();
+        $ids = $billing->candidates();
+        foreach ($ids as $id) {
+            $billing->process((int)$id);
+        }
+        $app->sms->drain();
+        $output->writeln('Billing pass completed. Candidates: '.count($ids));
+        return Command::SUCCESS;
+    }
+);
+exit($console->run());

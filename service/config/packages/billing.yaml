@@ -1,0 +1,7 @@
+parameters:
+  billing.timezone: UTC
+  billing.max_attempts_per_payment: 3
+  billing.insufficient_funds_retry_minutes: [60, 240]
+  billing.technical_retry_minutes: [1, 5]
+  billing.amount: '5.00'
+  billing.currency: XTS

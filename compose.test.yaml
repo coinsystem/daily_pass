@@ -1,0 +1,25 @@
+x-test-db: &database
+  DAILY_DB: daily_pass_test
+services:
+  db:
+    environment: {POSTGRES_DB: daily_pass_test}
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, postgres, -d, daily_pass_test]
+  migrate-service:
+    environment: *database
+  migrate-mock:
+    environment: *database
+  service:
+    environment: *database
+  platform-mock:
+    environment: *database
+  nginx:
+    ports: !reset []
+  tests:
+    image: ${DAILY_PASS_IMAGE:-daily-pass-php:local}
+    pull_policy: never
+    environment: {APP_ROLE: service, APP_ENV: test, DAILY_DB: daily_pass_test}
+    volumes: [svc_config:/run/config:ro, mock_config:/run/test-mock:ro]
+    depends_on:
+      nginx: {condition: service_healthy}
+    command: [php, vendor/bin/phpunit, --colors=never, service/tests]
